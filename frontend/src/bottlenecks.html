@@ -1,0 +1,43 @@
+<div class="analysis-grid ranking-layout">
+  <section class="panel">
+    <div class="panel-head"><div><h2>Ranking de transiciones</h2><p>Tiempo transcurrido entre eventos consecutivos</p></div></div>
+    <div class="ranking-switch" role="group" aria-label="Orden del ranking">
+      <button type="button" [attr.aria-pressed]="sort() === 'median'" (click)="sort.set('median')">Mediana</button>
+      <button type="button" [attr.aria-pressed]="sort() === 'total'" (click)="sort.set('total')">Tiempo acumulado</button>
+    </div>
+    @if (busy()) { <p class="panel-empty" role="status">Calculando el ranking…</p> }
+    @else if (error()) {
+      <p class="panel-empty" role="alert">{{error()}} <button type="button" class="text-button" (click)="retry()">Reintentar</button></p>
+    } @else if (!rows().length) { <p class="panel-empty">No hay transiciones entre actividades en este análisis.</p> }
+    @else {
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Transición</th><th scope="col">Mediana</th><th scope="col">Acumulado</th><th scope="col">Casos</th></tr></thead>
+          <tbody>@for (row of rows(); track $index) {
+            <tr [class.ranking-active]="$index === selected()">
+              <td><button class="text-button" type="button" [attr.aria-pressed]="$index === selected()" (click)="selected.set($index)">{{row.source}} → {{row.target}}</button></td>
+              <td>{{duration(row.medianIntervalSeconds)}}</td><td>{{duration(row.totalIntervalSeconds)}}</td><td>{{row.caseCount}}</td>
+            </tr>
+          }</tbody>
+        </table>
+      </div>
+    }
+  </section>
+  <section class="panel ranking-cases">
+    <div class="panel-head"><div><h2>Casos de la transición</h2><p>Ordenados por su aporte al tiempo acumulado</p></div></div>
+    @for (edge of transition() ? [transition()!] : []; track edge) {
+      <div class="ranking-evidence">
+        <h3>{{edge.source}} → {{edge.target}}</h3>
+        <p>{{edge.frequency}} transiciones en {{edge.caseCount}} casos</p>
+        <label for="contributing-case">Selecciona un caso</label>
+        <select #caseSelect id="contributing-case" (change)="casePreview.textContent = caseSelect.selectedOptions[0].dataset['detail'] || ''">
+          @for (item of edge.cases; track item.caseId) {
+            <option [value]="item.caseId" [attr.data-detail]="duration(item.totalIntervalSeconds) + ' · ' + item.occurrences + ' transiciones'">{{item.caseId}}</option>
+          }
+        </select>
+        <small #casePreview>{{duration(edge.cases[0].totalIntervalSeconds)}} · {{edge.cases[0].occurrences}} transiciones</small>
+        <button type="button" class="evidence-button" (click)="openCase.emit(caseSelect.value)">Abrir caso ↗</button>
+      </div>
+    }
+  </section>
+</div>

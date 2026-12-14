@@ -1,0 +1,199 @@
+@if (!signedIn()) {
+  <main class="web-login">
+    <section class="panel" aria-labelledby="web-login-title">
+      <span class="eyebrow"><span></span> PROCESSMINER</span>
+      <h1 id="web-login-title">Inicia sesión</h1>
+      <p>Entra para analizar procesos y consultar tus casos.</p>
+      <form (submit)="$event.preventDefault(); webLogin(username.value, password)">
+        <label for="web-user">Usuario</label>
+        <input #username id="web-user" autocomplete="username" required>
+        <label for="web-password">Contraseña</label>
+        <input #password id="web-password" type="password" autocomplete="current-password" required>
+        <button pButton type="submit" class="primary-button" [disabled]="loginBusy()">Entrar</button>
+        @if (loginError()) { <p class="notice error" role="alert">{{loginError()}}</p> }
+      </form>
+    </section>
+  </main>
+} @else {
+<div class="shell">
+  <aside class="sidebar">
+    <a class="brand" href="#inicio"><span class="brand-mark"><lucide-icon [img]="icons.Workflow" /></span> ProcessMiner<span class="brand-dot">.</span></a>
+    <div class="workspace"><span class="workspace-mark">P</span><div><strong>ProcessMiner Lab</strong><small>Espacio de trabajo</small></div></div>
+    <nav aria-label="Exploración">
+      <p>ANÁLISIS</p>
+      @for (module of pages; track module.id) {
+        @if ((module.id !== 'copiloto' || cloudCopilot()) && (module.id !== 'simulacion' || !cloudCopilot() || webMode)) {
+          <a [href]="'#' + module.id" [class.active]="view() === module.id"
+             [attr.aria-current]="view() === module.id ? 'page' : null"><lucide-icon [img]="module.icon" />{{module.label}}</a>
+        }
+      }
+    </nav>
+    <div class="sidebar-footer"><span class="live-dot"></span> {{webMode || cloudCopilot() ? 'AWS Ohio' : 'Entorno local'}}</div>
+  </aside>
+
+  <main id="inicio" [attr.aria-busy]="busy() || restoring()">
+    <header class="topbar"><span>Workspace <lucide-icon [img]="icons.ChevronRight" /> <strong>{{page().label}}</strong></span>
+      @if (webMode) { <button type="button" class="text-button" (click)="webLogout()">Cerrar sesión</button> }
+      <label class="demo-picker"><lucide-icon [img]="icons.Play" />
+        <select #demoSelect aria-label="Elegir proceso de demostración" [disabled]="busy() || restoring()" (change)="selectDemo(demoSelect)">
+          <option value="" selected disabled>Elegir demo</option>
+          <option value="purchases">Compras</option>
+          <option value="support">Soporte técnico</option>
+        </select>
+      </label>
+    </header>
+    <div class="content">
+      <section class="intro">
+        <div>
+          <span class="eyebrow"><span></span> PROCESS INTELLIGENCE</span>
+          <h1>{{page().title}}</h1>
+          <p>{{page().description}}</p>
+        </div>
+        <button pButton type="button" class="primary-button" [disabled]="busy() || restoring()" (click)="picker.click()">
+          <lucide-icon [img]="icons.Upload" /> Cargar CSV
+        </button>
+        <input #picker hidden type="file" accept=".csv,text/csv" (change)="choose(picker, mappingDialog)">
+      </section>
+
+      @if (error()) { <p class="notice error" role="alert">{{error()}}</p> }
+      @if (restoring()) { <p class="notice" role="status">Recuperando el último análisis…</p> }
+      @if (busy()) { <p class="notice" role="status">Procesando los eventos del CSV…</p> }
+
+      @if (result(); as run) {
+        <div class="dataset-line"><lucide-icon [img]="icons.FileSpreadsheet" />{{activeFile()}}
+          <span class="data-status"><span class="live-dot"></span> Análisis completado</span>
+          @if (run.quality?.invalidRows) { <span class="warning">{{run.quality?.invalidRows}} filas inválidas</span> }
+        </div>
+        @if (run.quality?.invalidRows) {
+          <details class="notice"><summary>Ver errores de validación</summary><ul>
+            @for (issue of run.quality?.errors?.slice(0, 20); track $index) { <li>Fila {{issue.row}} · {{issue.error}}</li> }
+          </ul></details>
+        }
+        @switch (view()) {
+          @case ('inicio') {
+        <section class="metrics" aria-label="Indicadores del análisis">
+          <article class="metric"><span class="metric-icon mint"><lucide-icon [img]="icons.Layers" /></span><div><p>Casos analizados</p><strong>{{format(run.summary.caseCount)}}</strong><small>Instancias del proceso</small></div></article>
+          <article class="metric"><span class="metric-icon blue"><lucide-icon [img]="icons.Database" /></span><div><p>Eventos válidos</p><strong>{{format(run.summary.eventCount)}}</strong><small>Actividades registradas</small></div></article>
+          <article class="metric"><span class="metric-icon sand"><lucide-icon [img]="icons.Clock3" /></span><div><p>Duración media</p><strong>{{run.summary.meanObservedDurationSeconds === null ? '—' : format(run.summary.meanObservedDurationSeconds / 3600) + ' h'}}</strong><small>Primero a último evento</small></div></article>
+          <article class="metric"><span class="metric-icon lilac"><lucide-icon [img]="icons.Repeat2" /></span><div><p>Con repetición</p><strong>{{format(run.summary.reworkCaseProportion * 100)}}%</strong><small>{{format(run.summary.reworkCaseCount)}} casos</small></div></article>
+        </section>
+            <div class="analysis-grid">
+          <section class="panel" id="mapa">
+            <div class="panel-head"><div><h2>Mapa del proceso</h2><p>Transiciones directas entre actividades</p></div><span class="badge">Frecuencia</span></div>
+            @if (run.graph.nodes.length) { @defer (on viewport) {
+              <pm-graph [data]="run.graph" [primary]="run.variants[0]?.activities ?? []" />
+            } @placeholder { <div class="graph-frame" aria-label="Mapa de proceso pendiente"></div> } }
+            @else { <p class="panel-empty">El archivo no contiene eventos válidos para dibujar el grafo.</p> }
+          </section>
+          <section class="panel" id="hallazgos">
+            <div class="panel-head"><div><h2>Hallazgos</h2><p>Señales del registro de eventos</p></div><lucide-icon [img]="icons.ScanLine" class="muted-icon" /></div>
+            @if (insight(); as item) {
+              <div class="finding">
+                <span class="finding-label"><span></span> Actividades repetidas</span>
+                <h3>{{format(item.value)}} casos con repetición</h3>
+                <p>En {{format(item.value)}} de {{format(item.denominator)}} casos se repite al menos una actividad.</p>
+                <label for="evidence-case">Caso de evidencia</label>
+                <select #caseSelect id="evidence-case">@for (id of item.caseIds; track id) { <option [value]="id">{{id}}</option> }</select>
+                <button class="evidence-button" type="button" (click)="openEvidence(caseSelect.value, evidenceDialog)">Abrir caso <lucide-icon [img]="icons.ArrowUpRight" /></button>
+              </div>
+            } @else { <p class="panel-empty">No se detectaron actividades repetidas.</p> }
+          </section>
+            </div>
+          }
+          @case ('mapa') { <div class="module-map">
+          <section class="panel" id="mapa">
+            <div class="panel-head"><div><h2>Mapa del proceso</h2><p>Transiciones directas entre actividades</p></div><span class="badge">Frecuencia</span></div>
+            @if (run.graph.nodes.length) { @defer (on viewport) {
+              <pm-graph [data]="run.graph" [primary]="run.variants[0]?.activities ?? []" />
+            } @placeholder { <div class="graph-frame" aria-label="Mapa de proceso pendiente"></div> } }
+            @else { <p class="panel-empty">El archivo no contiene eventos válidos para dibujar el grafo.</p> }
+          </section>
+          </div> }
+          @case ('variantes') {
+        <section class="panel variants" id="variantes">
+          <div class="panel-head"><div><h2>Variantes de proceso</h2><p>Secuencias de actividades ordenadas por frecuencia</p></div><span class="badge">{{run.variants.length}} variantes</span></div>
+          <div class="table-scroll"><table><thead><tr><th scope="col">Secuencia</th><th scope="col">Casos</th><th scope="col">Proporción</th><th scope="col">Duración media</th></tr></thead>
+            <tbody>@for (variant of run.variants; track $index) {
+              <tr><td>{{variant.activities.join(' → ')}}</td><td>{{format(variant.frequency)}}</td><td>{{format(variant.proportion * 100)}}%</td><td>{{format(variant.meanDurationSeconds / 3600)}} h</td></tr>
+            } @empty { <tr><td colspan="4">No hay variantes para mostrar.</td></tr> }</tbody>
+          </table></div>
+        </section>
+          }
+          @case ('hallazgos') { <div class="module-findings">
+          <section class="panel" id="hallazgos">
+            <div class="panel-head"><div><h2>Hallazgos</h2><p>Señales del registro de eventos</p></div><lucide-icon [img]="icons.ScanLine" class="muted-icon" /></div>
+            @if (insight(); as item) {
+              <div class="finding">
+                <span class="finding-label"><span></span> Actividades repetidas</span>
+                <h3>{{format(item.value)}} casos con repetición</h3>
+                <p>En {{format(item.value)}} de {{format(item.denominator)}} casos se repite al menos una actividad.</p>
+                <label for="evidence-case">Caso de evidencia</label>
+                <select #caseSelect id="evidence-case">@for (id of item.caseIds; track id) { <option [value]="id">{{id}}</option> }</select>
+                <button class="evidence-button" type="button" (click)="openEvidence(caseSelect.value, evidenceDialog)">Abrir caso <lucide-icon [img]="icons.ArrowUpRight" /></button>
+              </div>
+            } @else { <p class="panel-empty">No se detectaron actividades repetidas.</p> }
+          </section>
+          </div> }
+          @case ('cuellos') {
+            @for (active of [run]; track active.id) {
+              <pm-bottlenecks [analysisId]="active.id" (openCase)="openEvidence($event, evidenceDialog)" />
+            }
+          }
+          @case ('conformidad') {
+            @for (active of [run]; track active.id) {
+              <pm-conformance [analysisId]="active.id" [activities]="activityLabels()"
+                (openCase)="openEvidence($event.caseId, evidenceDialog, $event.sourceOrder)" />
+            }
+          }
+          @case ('simulacion') {
+            @if (!cloudCopilot() || webMode) {
+              @for (active of [run]; track active.id) {
+                <pm-simulation [analysisId]="active.id" [variants]="active.variants" />
+              }
+            } @else { <p class="notice">La simulación está disponible en la demo local.</p> }
+          }
+          @case ('copiloto') {
+        @if (cloudCopilot()) {
+          @for (active of [run]; track active.id) {
+            <pm-copilot [analysisId]="active.id" (openCase)="openEvidence($event.caseId, evidenceDialog, $event.sourceOrder)" />
+          }
+        }
+          }
+        }
+      } @else if (!busy() && !restoring()) {
+        <section class="panel empty"><lucide-icon [img]="icons.FileSpreadsheet" /><h2>Aún no hay análisis</h2><p>Carga un CSV o elige una demo para comenzar.</p></section>
+      }
+    </div>
+  </main>
+</div>
+
+<dialog #mappingDialog aria-labelledby="mapping-title">
+  <div class="dialog-head"><div><h2 id="mapping-title">Mapear columnas</h2><p>{{file()?.name}}</p></div><button type="button" class="icon-button" aria-label="Cerrar" (click)="mappingDialog.close()"><lucide-icon [img]="icons.X" /></button></div>
+  <form (submit)="$event.preventDefault(); submit(mappingDialog)">
+    @for (field of fields; track field.key) {
+      <label [for]="field.key">{{field.label}}</label>
+      <select #column [id]="field.key" [value]="mapping()[field.key]" (change)="setColumn(field.key, column.value)">
+        <option value="">Seleccionar columna</option>
+        @for (header of headers(); track header) { <option [value]="header" [selected]="mapping()[field.key] === header">{{header}}</option> }
+      </select>
+    }
+    <label for="zone">Zona de origen <small>opcional</small></label>
+    <input id="zone" #zoneInput placeholder="Ej. America/Lima" [value]="zone()" (input)="zone.set(zoneInput.value)">
+    <p class="form-note">Indícala si las fechas no incluyen un offset.</p>
+    <button pButton type="submit" class="primary-button" [disabled]="!canRun()">Analizar CSV <lucide-icon [img]="icons.ArrowUpRight" /></button>
+  </form>
+</dialog>
+<dialog #evidenceDialog aria-labelledby="case-title">
+  <div class="dialog-head"><div><h2 id="case-title">Detalle del caso</h2><p>{{detail()?.caseId}}</p></div><button type="button" class="icon-button" aria-label="Cerrar" (click)="evidenceDialog.close()"><lucide-icon [img]="icons.X" /></button></div>
+  @if (caseLoading()) { <p role="status">Cargando evidencia…</p> }
+  @if (caseError()) { <p role="alert" class="error">{{caseError()}}</p> }
+  @if (detail(); as trace) {
+    <p class="case-duration">Duración observada · <strong>{{format(trace.observedDurationSeconds / 3600)}} h</strong></p>
+    <ol class="timeline">@for (event of trace.events; track event.sourceOrder) {
+      <li [class.violating-event]="highlightedEvent() === event.sourceOrder"><strong>{{event.activity}}</strong>
+        @if (highlightedEvent() === event.sourceOrder) { <span class="warning">Evento fuera de orden</span> }
+        <time [attr.datetime]="event.timestamp">{{event.timestamp.slice(0, 19).replace('T', ' ')}} UTC</time></li>
+    }</ol>
+  }
+</dialog>
+}

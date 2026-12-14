@@ -1,0 +1,57 @@
+<div class="analysis-grid conformance-layout">
+  <section class="panel" aria-labelledby="scenario-input">
+    <div class="panel-head"><div><h2 id="scenario-input">Configurar escenario</h2>
+      <p>Reasigna casos entre dos secuencias observadas.</p></div></div>
+    @if (variants().length < 2) {
+      <p class="panel-empty">Se necesitan al menos dos variantes para comparar un escenario.</p>
+    } @else {
+      <form class="conformance-form" (submit)="$event.preventDefault(); run()">
+        <label for="simulation-source">Variante de origen</label>
+        <select #from id="simulation-source" [value]="source()" [disabled]="busy()" (change)="update('source', from.value)">
+          <option value="">Seleccionar variante</option>
+          @for (variant of variants(); track $index) {
+            <option [value]="$index">{{variant.activities.join(' → ')}} ({{variant.frequency}} casos)</option>
+          }
+        </select>
+        <label for="simulation-target">Variante de destino</label>
+        <select #to id="simulation-target" [value]="target()" [disabled]="busy()" (change)="update('target', to.value)">
+          <option value="">Seleccionar variante</option>
+          @for (variant of variants(); track $index) {
+            <option [value]="$index" [disabled]="source() === '' + $index">{{variant.activities.join(' → ')}}</option>
+          }
+        </select>
+        <label for="simulation-count">Casos a mover</label>
+        <input #amount id="simulation-count" type="number" min="0" step="1" [max]="maxCases()"
+          [value]="count()" [disabled]="busy()" aria-describedby="simulation-limit" (input)="update('count', amount.value)">
+        <p class="form-note" id="simulation-limit">
+          @if (source() !== '') { Máximo {{maxCases()}} casos de origen. }
+          @else { Selecciona la variante de origen para ver el máximo. }
+        </p>
+        <button pButton type="submit" class="primary-button" [disabled]="busy() || !canRun()">Simular escenario</button>
+      </form>
+    }
+  </section>
+  <section class="panel" aria-labelledby="scenario-result">
+    <div class="panel-head"><div><h2 id="scenario-result">Resultado del escenario</h2>
+      <p>Duración media observada frente a la estimada</p></div></div>
+    @if (busy()) { <p class="panel-empty" role="status">Calculando escenario…</p> }
+    @if (error()) { <p class="notice error" role="alert">{{error()}}</p> }
+    @if (report(); as scenario) {
+      <div class="conformance-report" aria-live="polite">
+        <div class="simulation-metrics">
+          <span>Actual <strong>{{hours(scenario.baselineMeanSeconds)}}</strong></span>
+          <span>Simulado <strong>{{hours(scenario.scenarioMeanSeconds)}}</strong></span>
+          <span>Cambio por caso <strong>{{delta(scenario)}}</strong></span>
+        </div>
+        <p>{{scenario.transferredCases}} casos reasignados. El escenario conserva los {{scenario.caseCount}} casos y la duración media de cada variante. Es una estimación bajo esos supuestos.</p>
+      </div>
+      <div class="table-scroll"><table>
+        <thead><tr><th scope="col">Variante</th><th scope="col">Actual</th><th scope="col">Simulado</th><th scope="col">Media</th></tr></thead>
+        <tbody>@for (row of scenario.variants; track row.variantIndex) {
+          <tr><td>{{row.activities.join(' → ')}}</td><td>{{row.observedCases}}</td><td>{{row.simulatedCases}}</td>
+            <td>{{hours(row.meanDurationSeconds)}}</td></tr>
+        }</tbody>
+      </table></div>
+    } @else if (!busy() && !error()) { <p class="panel-empty">Configura el escenario para comparar los resultados.</p> }
+  </section>
+</div>

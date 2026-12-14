@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.coverage
+
+# Frontend and AWS SAM builds
+node_modules/
+.angular/
+dist/
+.aws-sam/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+.aws/
+*.pem
+*.key
+*.pfx
+*.p12
+samconfig.local.toml
+
+# OS metadata
+.DS_Store
+Thumbs.db
+*Zone.Identifier

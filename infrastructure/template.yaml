@@ -1,0 +1,458 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: ProcessMiner infrastructure foundation
+
+Parameters:
+  WebOrigin:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^https://[a-z0-9-]+[.]netlify[.]app$'
+    Description: Optional exact Netlify HTTPS origin for the demo.
+
+Conditions:
+  HasWebOrigin: !Not [!Equals [!Ref WebOrigin, '']]
+
+Resources:
+  WebUsers:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolTier: LITE
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+
+  WebClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref WebUsers
+      GenerateSecret: false
+      ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      AccessTokenValidity: 1
+      TokenValidityUnits:
+        AccessToken: hours
+  ProcessApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: '$default'
+      Auth:
+        EnableIamAuthorizer: true
+        Authorizers:
+          WebJwt:
+            IdentitySource: '$request.header.Authorization'
+            JwtConfiguration:
+              issuer: !Sub 'https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${WebUsers}'
+              audience: [!Ref WebClient]
+      CorsConfiguration:
+        AllowOrigins:
+          - http://127.0.0.1:4310
+          - !If [HasWebOrigin, !Ref WebOrigin, !Ref 'AWS::NoValue']
+        AllowHeaders: [authorization, content-type]
+        AllowMethods: [GET, POST, OPTIONS]
+        MaxAge: 300
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 10
+        ThrottlingRateLimit: 5
+
+  Artifacts:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins:
+              - http://127.0.0.1:4310
+              - !If [HasWebOrigin, !Ref WebOrigin, !Ref 'AWS::NoValue']
+            AllowedMethods: [PUT]
+            AllowedHeaders: [Content-Type, If-None-Match]
+            MaxAge: 300
+
+  MetadataTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ../backend
+      Handler: aws_pipeline.api
+      Timeout: 15
+      Environment:
+        Variables:
+          ARTIFACT_BUCKET: !Ref Artifacts
+          S3_REGIONAL_ENDPOINT: !Sub 'https://s3.${AWS::Region}.${AWS::URLSuffix}'
+          METADATA_TABLE: !Ref MetadataTable
+          WORKER_FUNCTION: !Ref WorkerFunction
+      Events:
+        Health:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /health
+            Method: GET
+        CreateProject:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /projects
+            Method: POST
+            Auth:
+              Authorizer: AWS_IAM
+        UploadTicket:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /projects/{projectId}/datasets/upload-url
+            Method: POST
+            Auth:
+              Authorizer: AWS_IAM
+        SaveMapping:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /datasets/{datasetId}/mapping
+            Method: POST
+            Auth:
+              Authorizer: AWS_IAM
+        StartRun:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /projects/{projectId}/analyses
+            Method: POST
+            Auth:
+              Authorizer: AWS_IAM
+        GetRun:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /analyses/{analysisId}
+            Method: GET
+            Auth:
+              Authorizer: AWS_IAM
+        ProcessMap:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /analyses/{analysisId}/process-map
+            Method: GET
+            Auth:
+              Authorizer: AWS_IAM
+        Variants:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /analyses/{analysisId}/variants
+            Method: GET
+            Auth:
+              Authorizer: AWS_IAM
+        Insights:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /analyses/{analysisId}/insights
+            Method: GET
+            Auth:
+              Authorizer: AWS_IAM
+        CaseDetail:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /analyses/{analysisId}/cases/{caseId}
+            Method: GET
+            Auth:
+              Authorizer: AWS_IAM
+        Bottlenecks:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /analyses/{analysisId}/bottlenecks
+            Method: GET
+            Auth:
+              Authorizer: AWS_IAM
+        EvaluateConformance:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /analyses/{analysisId}/conformance
+            Method: POST
+            Auth:
+              Authorizer: AWS_IAM
+        GetConformance:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /analyses/{analysisId}/conformance/{evaluationId}
+            Method: GET
+            Auth:
+              Authorizer: AWS_IAM
+        WebCreateProject:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /web/projects
+            Method: POST
+            Auth:
+              Authorizer: WebJwt
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        WebUploadTicket:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /web/projects/{projectId}/datasets/upload-url
+            Method: POST
+            Auth:
+              Authorizer: WebJwt
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        WebSaveMapping:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /web/datasets/{datasetId}/mapping
+            Method: POST
+            Auth:
+              Authorizer: WebJwt
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        WebStartRun:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /web/projects/{projectId}/analyses
+            Method: POST
+            Auth:
+              Authorizer: WebJwt
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        WebGetRun:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /web/analyses/{analysisId}
+            Method: GET
+            Auth:
+              Authorizer: WebJwt
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        WebProcessMap:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /web/analyses/{analysisId}/process-map
+            Method: GET
+            Auth:
+              Authorizer: WebJwt
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        WebVariants:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /web/analyses/{analysisId}/variants
+            Method: GET
+            Auth:
+              Authorizer: WebJwt
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        WebInsights:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /web/analyses/{analysisId}/insights
+            Method: GET
+            Auth:
+              Authorizer: WebJwt
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        WebCaseDetail:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /web/analyses/{analysisId}/cases/{caseId}
+            Method: GET
+            Auth:
+              Authorizer: WebJwt
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        WebBottlenecks:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /web/analyses/{analysisId}/bottlenecks
+            Method: GET
+            Auth:
+              Authorizer: WebJwt
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        WebEvaluateConformance:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /web/analyses/{analysisId}/conformance
+            Method: POST
+            Auth:
+              Authorizer: WebJwt
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        WebGetConformance:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /web/analyses/{analysisId}/conformance/{evaluationId}
+            Method: GET
+            Auth:
+              Authorizer: WebJwt
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+        WebSimulate:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /web/analyses/{analysisId}/simulations
+            Method: POST
+            Auth:
+              Authorizer: WebJwt
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [freetier:GetAccountPlanState]
+              Resource: '*'
+            - Effect: Allow
+              Action: [lambda:InvokeFunction]
+              Resource: !GetAtt WorkerFunction.Arn
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Query]
+              Resource: !GetAtt MetadataTable.Arn
+            - Effect: Allow
+              Action: [s3:PutObject]
+              Resource: !Sub '${Artifacts.Arn}/uploads/*'
+            - Effect: Allow
+              Action: [s3:PutObject]
+              Resource: !Sub '${Artifacts.Arn}/analyses/*/conformance/*'
+            - Effect: Allow
+              Action: [s3:GetObject, s3:GetObjectVersion]
+              Resource:
+                - !Sub '${Artifacts.Arn}/uploads/*'
+                - !Sub '${Artifacts.Arn}/analyses/*'
+
+  WorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ../backend
+      Handler: aws_pipeline.worker
+      Timeout: 60
+      MemorySize: 512
+      Environment:
+        Variables:
+          ARTIFACT_BUCKET: !Ref Artifacts
+          S3_REGIONAL_ENDPOINT: !Sub 'https://s3.${AWS::Region}.${AWS::URLSuffix}'
+          METADATA_TABLE: !Ref MetadataTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:UpdateItem]
+              Resource: !GetAtt MetadataTable.Arn
+            - Effect: Allow
+              Action: [s3:GetObject, s3:GetObjectVersion]
+              Resource: !Sub '${Artifacts.Arn}/uploads/*'
+            - Effect: Allow
+              Action: [s3:PutObject]
+              Resource: !Sub '${Artifacts.Arn}/analyses/*'
+
+  CopilotFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ../backend
+      Handler: aws_copilot.handler
+      Timeout: 25
+      Environment:
+        Variables:
+          ARTIFACT_BUCKET: !Ref Artifacts
+          S3_REGIONAL_ENDPOINT: !Sub 'https://s3.${AWS::Region}.${AWS::URLSuffix}'
+          METADATA_TABLE: !Ref MetadataTable
+      Events:
+        WebCopilot:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProcessApi
+            Path: /web/analyses/{analysisId}/copilot
+            Method: POST
+            Auth:
+              Authorizer: WebJwt
+              AuthorizationScopes: [aws.cognito.signin.user.admin]
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [freetier:GetAccountPlanState]
+              Resource: '*'
+            - Effect: Allow
+              Action: [dynamodb:GetItem]
+              Resource: !GetAtt MetadataTable.Arn
+            - Effect: Allow
+              Action: [dynamodb:UpdateItem]
+              Resource: !GetAtt MetadataTable.Arn
+              Condition:
+                ForAllValues:StringLike:
+                  dynamodb:LeadingKeys: ['copilotQuota#*']
+            - Effect: Allow
+              Action: [s3:GetObject]
+              Resource: !Sub '${Artifacts.Arn}/analyses/*'
+            - Effect: Allow
+              Action: [bedrock:InvokeModel]
+              Resource: !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/amazon.nova-lite-v1:0'
+
+  CopilotLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${CopilotFunction}'
+      RetentionInDays: 14
+
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${ApiFunction}'
+      RetentionInDays: 14
+
+  WorkerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${WorkerFunction}'
+      RetentionInDays: 14
+
+Outputs:
+  ApiUrl:
+    Value: !Sub 'https://${ProcessApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}'
+  ArtifactBucket:
+    Value: !Ref Artifacts
+  MetadataTableName:
+    Value: !Ref MetadataTable
+  WebUserPoolId:
+    Value: !Ref WebUsers
+  WebClientId:
+    Value: !Ref WebClient
+  WebRegion:
+    Value: !Ref AWS::Region

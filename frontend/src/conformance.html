@@ -1,0 +1,67 @@
+<div class="analysis-grid conformance-layout">
+  <section class="panel" aria-labelledby="rule-heading">
+    <div class="panel-head"><div><h2 id="rule-heading">Definir reglas</h2><p>Selecciona actividades del análisis actual</p></div></div>
+    <form class="conformance-form" (submit)="$event.preventDefault(); add()">
+      <label for="rule-type">Tipo de regla</label>
+      <select id="rule-type" #ruleType [value]="type()"
+              (change)="type.set(ruleType.value === 'precedes' ? 'precedes' : 'required')">
+        <option value="required">Actividad obligatoria</option>
+        <option value="precedes">Orden de actividades</option>
+      </select>
+      @if (type() === 'precedes') {
+        <label for="rule-before">Actividad anterior</label>
+        <select id="rule-before" #previous [value]="before()" (change)="before.set(previous.value)">
+          <option value="">Seleccionar actividad</option>
+          @for (name of activities(); track name) { <option [value]="name">{{name}}</option> }
+        </select>
+      }
+      <label for="rule-activity">{{type() === 'required' ? 'Actividad obligatoria' : 'Actividad posterior'}}</label>
+      <select id="rule-activity" #target [value]="activity()" (change)="activity.set(target.value)">
+        <option value="">Seleccionar actividad</option>
+        @for (name of activities(); track name) { <option [value]="name">{{name}}</option> }
+      </select>
+      <button pButton type="submit" class="primary-button" [disabled]="!canAdd() || busy()">Agregar regla</button>
+    </form>
+    @if (rules().length) {
+      <ol class="conformance-rules">
+        @for (rule of rules(); track $index) {
+          <li><span>{{label(rule)}}</span>
+            <button type="button" class="text-button" [attr.aria-label]="'Quitar regla: ' + label(rule)" [disabled]="busy()" (click)="remove($index)">Quitar</button></li>
+        }
+      </ol>
+    }
+    <div class="conformance-action"><button pButton type="button" class="primary-button"
+      [disabled]="!rules().length || busy()" (click)="evaluate()">Evaluar reglas</button></div>
+  </section>
+  <section class="panel" aria-labelledby="conformance-results">
+    <div class="panel-head"><div><h2 id="conformance-results">Resultado de conformidad</h2><p>Casos por regla y evidencia de incumplimiento</p></div></div>
+    @if (busy()) { <p class="panel-empty" role="status">Evaluando reglas…</p> }
+    @if (error()) { <p class="notice error" role="alert">{{error()}}</p> }
+    @if (results(); as evaluated) {
+      <div class="conformance-report">
+        <label for="report-rule">Regla evaluada</label>
+        <select id="report-rule" #choice [value]="selected()" (change)="selected.set(+choice.value)">
+          @for (rule of rules(); track $index) { <option [value]="$index">{{label(rule)}}</option> }
+        </select>
+        @if (evaluated[selected()]; as result) {
+          <div class="conformance-counts" aria-live="polite">
+            <span><strong>{{result.passed}}</strong> Cumplen</span>
+            <span><strong>{{result.failed}}</strong> Incumplen</span>
+            <span><strong>{{result.notApplicable}}</strong> No aplican</span>
+          </div>
+          <p>{{result.applicableCases}} de {{result.totalCases}} casos aplican a esta regla.</p>
+          @if (result.violations.length) {
+            <label for="violation-case">Caso que incumple</label>
+            <select id="violation-case" #violation [value]="0">
+              @for (item of result.violations; track item.caseId) { <option [value]="$index">{{item.caseId}}</option> }
+            </select>
+            @if (result.violations[+violation.value]; as item) {
+              <p>{{explanation(item)}}</p>
+              <button class="evidence-button" type="button" (click)="openCase.emit(item)">Abrir caso ↗</button>
+            }
+          } @else { <p>No se detectaron incumplimientos para esta regla.</p> }
+        }
+      </div>
+    } @else if (!busy() && !error()) { <p class="panel-empty">Agrega al menos una regla y evalúala para ver los casos.</p> }
+  </section>
+</div>

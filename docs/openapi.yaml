@@ -1,0 +1,522 @@
+openapi: 3.1.0
+info:
+  title: ProcessMiner API
+  version: 0.1.0
+  description: Contrato preliminar. Duraciones numéricas en segundos; timestamps UTC ISO-8601.
+servers:
+  - url: https://{apiId}.execute-api.{region}.amazonaws.com/web
+    description: Website routes. Send a Cognito access token as an Authorization Bearer header.
+    variables:
+      apiId: { default: demo }
+      region: { default: us-east-2 }
+  - url: https://{apiId}.execute-api.{region}.amazonaws.com
+    variables:
+      apiId: { default: demo }
+      region: { default: us-east-1 }
+paths:
+  /projects:
+    get:
+      operationId: listProjects
+      responses:
+        '200': { description: Projects list }
+    post:
+      operationId: createProject
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectInput' }
+      responses:
+        '201': { description: Project created }
+  /projects/{projectId}/analyses:
+    post:
+      operationId: startAnalysis
+      parameters:
+        - { in: path, name: projectId, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AnalysisInput' }
+      responses:
+        '202':
+          description: Analysis queued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalysisAccepted' }
+  /analyses/{analysisId}:
+    get:
+      operationId: getAnalysis
+      parameters:
+        - { in: path, name: analysisId, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Run status and summary
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnalysisStatus' }
+  /analyses/{analysisId}/process-map:
+    get:
+      operationId: getProcessMap
+      parameters:
+        - { in: path, name: analysisId, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Directly-Follows Graph, not a causal/BPMN model
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProcessMap' }
+  /analyses/{analysisId}/variants:
+    get:
+      operationId: getVariants
+      parameters:
+        - { in: path, name: analysisId, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Ordered trace variants
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Variant' } }
+  /projects/{projectId}/datasets/upload-url:
+    post:
+      operationId: createDatasetUpload
+      parameters:
+        - { in: path, name: projectId, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UploadInput' }
+      responses:
+        '201':
+          description: Successful response
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UploadTicket' }
+        default: { $ref: '#/components/responses/RequestError' }
+  /datasets/{datasetId}/mapping:
+    post:
+      operationId: saveDatasetMapping
+      parameters:
+        - { in: path, name: datasetId, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MappingInput' }
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DatasetMapping' }
+        default: { $ref: '#/components/responses/RequestError' }
+  /analyses/{analysisId}/insights:
+    get:
+      operationId: getInsights
+      parameters:
+        - { in: path, name: analysisId, required: true, schema: { type: string } }
+        - { in: query, name: cursor, schema: { type: string } }
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InsightPage' }
+        default: { $ref: '#/components/responses/RequestError' }
+  /analyses/{analysisId}/cases/{caseId}:
+    get:
+      operationId: getCase
+      parameters:
+        - { in: path, name: analysisId, required: true, schema: { type: string } }
+        - { in: path, name: caseId, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CaseDetail' }
+        default: { $ref: '#/components/responses/RequestError' }
+  /analyses/{analysisId}/bottlenecks:
+    get:
+      operationId: getBottlenecks
+      description: Ranking of elapsed time between consecutive events.
+      parameters:
+        - { in: path, name: analysisId, required: true, schema: { type: string } }
+        - { in: query, name: sort, schema: { type: string, enum: [median, total], default: median } }
+      responses:
+        '200':
+          description: Ranked transitions with their contributing cases
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BottleneckRanking' }
+        default: { $ref: '#/components/responses/RequestError' }
+
+  /analyses/{analysisId}/conformance:
+    post:
+      operationId: evaluateConformance
+      description: Evaluate explicit rules against the existing analysis traces.
+      parameters:
+        - { in: path, name: analysisId, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rules]
+              properties:
+                rules:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items: { $ref: '#/components/schemas/ConformanceRule' }
+      responses:
+        '200':
+          description: Results in rule order and case evidence
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConformanceReport' }
+        default: { $ref: '#/components/responses/RequestError' }
+
+  /analyses/{analysisId}/conformance/{evaluationId}:
+    get:
+      operationId: getConformanceEvaluation
+      description: Read a saved evaluation for the selected analysis in AWS.
+      parameters:
+        - { in: path, name: analysisId, required: true, schema: { type: string } }
+        - { in: path, name: evaluationId, required: true, schema: { type: string, pattern: '^[a-f0-9]{64}$' } }
+      responses:
+        '200':
+          description: Saved evaluation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConformanceReport' }
+        default: { $ref: '#/components/responses/RequestError' }
+
+  /analyses/{analysisId}/simulations:
+    post:
+      operationId: simulateVariantTransfer
+      description: Reassign cases while preserving each variant's observed mean duration.
+      parameters:
+        - { in: path, name: analysisId, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceIndex, targetIndex, caseCount]
+              properties:
+                sourceIndex: { type: integer, minimum: 0 }
+                targetIndex: { type: integer, minimum: 0 }
+                caseCount: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: Baseline and simulated duration with variant counts
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VariantSimulation' }
+        default: { $ref: '#/components/responses/RequestError' }
+
+  /analyses/{analysisId}/copilot:
+    post:
+      operationId: askCopilot
+      description: Ask Nova Lite about the authorized analysis and optionally its saved conformance evaluation.
+      parameters:
+        - { in: path, name: analysisId, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question: { type: string, minLength: 1, maxLength: 500 }
+                evaluationId: { type: string, pattern: '^[a-f0-9]{64}$' }
+      responses:
+        '200':
+          description: Answer and links to persisted evidence
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [analysisId, answer, modelId, evidence]
+                properties:
+                  analysisId: { type: string }
+                  answer: { type: string }
+                  modelId: { type: string }
+                  evaluationId: { type: string }
+                  usage: { type: object }
+                  evidence:
+                    type: array
+                    items:
+                      type: object
+                      required: [kind, label]
+                      properties:
+                        kind: { enum: [case, section] }
+                        label: { type: string }
+                        caseId: { type: string }
+                        section: { type: string }
+                        sourceOrder: { type: integer }
+        default: { $ref: '#/components/responses/RequestError' }
+
+components:
+  responses:
+    RequestError:
+      description: Request could not be completed
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    ProjectInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1 }
+        description: { type: string }
+        businessQuestion: { type: string }
+    AnalysisInput:
+      type: object
+      required: [datasetId, datasetVersion, configHash]
+      properties:
+        datasetId: { type: string }
+        datasetVersion: { type: string }
+        configHash: { type: string, description: Identifies the saved mapping configuration }
+    UploadInput:
+      type: object
+      required: [fileName, contentType, sizeBytes]
+      properties:
+        fileName: { type: string, minLength: 1 }
+        contentType: { const: text/csv }
+        sizeBytes: { type: integer, minimum: 1 }
+    UploadTicket:
+      type: object
+      required: [datasetId, datasetVersion, uploadUrl, method, headers, expiresAt]
+      properties:
+        datasetId: { type: string }
+        datasetVersion: { type: string }
+        uploadUrl: { type: string, format: uri }
+        method: { const: PUT }
+        headers: { type: object, additionalProperties: { type: string } }
+        expiresAt: { type: string, format: date-time }
+    MappingInput:
+      type: object
+      required: [datasetVersion, mapping]
+      properties:
+        datasetVersion: { type: string }
+        sourceTimezone:
+          type: string
+          description: IANA source zone required for timestamps without an offset.
+          examples: [America/Lima]
+        mapping:
+          type: object
+          required: [case_id, activity, timestamp]
+          additionalProperties: false
+          properties:
+            case_id: { type: string, minLength: 1 }
+            activity: { type: string, minLength: 1 }
+            timestamp: { type: string, minLength: 1 }
+            resource: { type: string }
+            event_id: { type: string }
+            cost: { type: string }
+            lifecycle: { type: string }
+    DatasetMapping:
+      type: object
+      required: [datasetId, datasetVersion, configHash]
+      properties:
+        datasetId: { type: string }
+        datasetVersion: { type: string }
+        configHash: { type: string }
+    AnalysisAccepted:
+      type: object
+      required: [analysisId, status]
+      properties:
+        analysisId: { type: string }
+        status: { const: queued }
+    AnalysisStatus:
+      type: object
+      required: [analysisId, status, datasetVersion, engineVersion]
+      properties:
+        analysisId: { type: string }
+        status: { enum: [queued, running, succeeded, failed] }
+        datasetVersion: { type: string }
+        configHash: { type: string }
+        engineVersion: { type: string }
+        summary: { type: object }
+        error: { $ref: '#/components/schemas/Error' }
+    Error:
+      type: object
+      required: [errorCode, message, traceId]
+      properties:
+        status: { type: string }
+        errorCode: { type: string }
+        message: { type: string }
+        traceId: { type: string }
+    ProcessMap:
+      type: object
+      required: [analysisId, datasetVersion, nodes, edges]
+      properties:
+        analysisId: { type: string }
+        datasetVersion: { type: string }
+        nodes: { type: array, items: { type: object } }
+        edges: { type: array, items: { type: object } }
+    Variant:
+      type: object
+      required: [activities, frequency, proportion]
+      properties:
+        activities: { type: array, items: { type: string } }
+        frequency: { type: integer }
+        proportion: { type: number, minimum: 0, maximum: 1 }
+        meanDurationSeconds: { type: [number, 'null'] }
+
+    ResultIdentity:
+      type: object
+      required: [analysisId, datasetVersion, configHash, engineVersion]
+      properties:
+        analysisId: { type: string }
+        datasetVersion: { type: string }
+        configHash: { type: string }
+        engineVersion: { type: string }
+    InsightPage:
+      allOf:
+        - $ref: '#/components/schemas/ResultIdentity'
+        - type: object
+          required: [items]
+          properties:
+            nextCursor: { type: string }
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/Insight' }
+    Insight:
+      type: object
+      required: [id, type, severity, value, unit, denominator, description, caseIds]
+      properties:
+        id: { type: string }
+        type: { type: string }
+        severity: { enum: [info, low, medium, high] }
+        value: { type: number }
+        unit: { type: string }
+        denominator: { type: integer, minimum: 0 }
+        description: { type: string }
+        caseIds: { type: array, items: { type: string } }
+    CaseDetail:
+      allOf:
+        - $ref: '#/components/schemas/ResultIdentity'
+        - type: object
+          required: [caseId, observedDurationSeconds, events]
+          properties:
+            caseId: { type: string }
+            observedDurationSeconds: { type: number, minimum: 0 }
+            events:
+              type: array
+              description: Ordered by UTC timestamp and source row order.
+              items:
+                type: object
+                required: [activity, timestamp, sourceOrder]
+                properties:
+                  activity: { type: string }
+                  timestamp: { type: string, format: date-time }
+                  sourceOrder: { type: integer, minimum: 1 }
+
+    BottleneckRanking:
+      allOf:
+        - $ref: '#/components/schemas/ResultIdentity'
+        - type: object
+          required: [sort, items]
+          properties:
+            sort: { enum: [median, total] }
+            items:
+              type: array
+              items:
+                type: object
+                required: [source, target, frequency, caseCount, medianIntervalSeconds, totalIntervalSeconds, cases]
+                properties:
+                  source: { type: string }
+                  target: { type: string }
+                  frequency: { type: integer, minimum: 1 }
+                  caseCount: { type: integer, minimum: 1 }
+                  medianIntervalSeconds: { type: number, minimum: 0 }
+                  totalIntervalSeconds: { type: number, minimum: 0 }
+                  cases:
+                    type: array
+                    items:
+                      type: object
+                      required: [caseId, occurrences, totalIntervalSeconds]
+                      properties:
+                        caseId: { type: string }
+                        occurrences: { type: integer, minimum: 1 }
+                        totalIntervalSeconds: { type: number, minimum: 0 }
+
+    ConformanceRule:
+      type: object
+      required: [type, activity]
+      properties:
+        type: { enum: [required, precedes] }
+        activity: { type: string, minLength: 1 }
+        before: { type: string, minLength: 1 }
+      if:
+        properties:
+          type: { const: precedes }
+      then:
+        required: [before]
+    ConformanceReport:
+      allOf:
+        - $ref: '#/components/schemas/ResultIdentity'
+        - type: object
+          required: [results]
+          properties:
+            evaluationId: { type: string, description: Identifier returned when AWS saves the evaluation }
+            rules:
+              type: array
+              items: { $ref: '#/components/schemas/ConformanceRule' }
+            results:
+              type: array
+              items:
+                type: object
+                required: [passed, failed, notApplicable, applicableCases, totalCases, violations]
+                properties:
+                  passed: { type: integer, minimum: 0 }
+                  failed: { type: integer, minimum: 0 }
+                  notApplicable: { type: integer, minimum: 0 }
+                  applicableCases: { type: integer, minimum: 0 }
+                  totalCases: { type: integer, minimum: 0 }
+                  violations:
+                    type: array
+                    items:
+                      type: object
+                      required: [caseId, reason, activity]
+                      properties:
+                        caseId: { type: string }
+                        reason: { enum: [missingActivity, missingPredecessor] }
+                        activity: { type: string }
+                        before: { type: string }
+                        sourceOrder: { type: integer, minimum: 1 }
+                        timestamp: { type: string, format: date-time }
+
+    VariantSimulation:
+      allOf:
+        - $ref: '#/components/schemas/ResultIdentity'
+        - type: object
+          required: [caseCount, sourceIndex, targetIndex, transferredCases, baselineMeanSeconds, scenarioMeanSeconds, deltaSeconds, deltaPercent, variants]
+          properties:
+            caseCount: { type: integer, minimum: 1 }
+            sourceIndex: { type: integer, minimum: 0 }
+            targetIndex: { type: integer, minimum: 0 }
+            transferredCases: { type: integer, minimum: 0 }
+            baselineMeanSeconds: { type: number, minimum: 0 }
+            scenarioMeanSeconds: { type: number, minimum: 0 }
+            deltaSeconds: { type: number }
+            deltaPercent: { type: [number, 'null'] }
+            variants:
+              type: array
+              items:
+                type: object
+                required: [variantIndex, activities, observedCases, simulatedCases, meanDurationSeconds]
+                properties:
+                  variantIndex: { type: integer, minimum: 0 }
+                  activities: { type: array, items: { type: string } }
+                  observedCases: { type: integer, minimum: 1 }
+                  simulatedCases: { type: integer, minimum: 0 }
+                  meanDurationSeconds: { type: number, minimum: 0 }

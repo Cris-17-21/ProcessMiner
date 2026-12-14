@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "projects": {
+    "processminer": {
+      "projectType": "application", "root": "", "sourceRoot": "src",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "src/main.ts", "index": "src/index.html", "outputPath": "dist/processminer",
+            "allowedCommonJsDependencies": ["papaparse"], "tsConfig": "tsconfig.json", "styles": ["src/styles.css"], "polyfills": ["zone.js"],
+            "assets": [{"glob": "demo_*.csv", "input": "../datasets", "output": "/demo"}]
+          }
+        },
+        "serve": {"builder": "@angular/build:dev-server", "options": {"buildTarget": "processminer:build"}}
+      }
+    }
+  },
+  "cli": {"analytics": false}
+}
