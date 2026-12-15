@@ -26,7 +26,9 @@ ProcessMiner analiza un CSV de eventos y presenta el proceso observado con métr
 ## Probar la demo en línea
 
 1. Abre [ProcessMiner](https://process-minerr.netlify.app/).
-2. Inicia sesión con el usuario de prueba **`processminer-test`**. La contraseña se entrega por separado al equipo evaluador o a quienes deban probar la cuenta; no está incluida en este repositorio público.
+2. Inicia sesión con las credenciales de prueba:
+   - **Usuario:** `processminer-test`
+   - **Contraseña:** `CodigoFacilito123@`
 3. En el selector superior, elige **Compras** o **Soporte técnico**. La web carga el CSV sintético preparado y lo envía al flujo de análisis en AWS; no necesitas descargarlo ni mapearlo manualmente.
 4. Espera a que aparezca **Análisis completado** y revisa **Resumen**, **Mapa de proceso**, **Variantes**, **Cuellos de botella**, **Conformidad**, **Simulación**, **Hallazgos** y **Copiloto** desde la navegación lateral.
 5. Para probar un archivo propio, pulsa **Cargar CSV** y selecciona un archivo CSV en UTF-8 de hasta 10 MiB. Asigna `case_id`, `activity` y `timestamp`; las fechas de los archivos incluidos ya están en formato ISO-8601 UTC.
